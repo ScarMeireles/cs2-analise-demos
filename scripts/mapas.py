@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy.stats import gaussian_kde
 from demoparser2 import DemoParser
-from analisar import MEU_ID, TICKRATE, inicio_partida, round_de
+from analisar import MEU_ID, TICKRATE, inicio_partida, rendicao, round_de
 
 CORES_NADE = {"flashbang": "#f5d000", "hegrenade": "#e53935", "smokegrenade": "#9e9e9e", "molotov": "#ff7f0e"}
 NOME_NADE = {"flashbang": "Flash", "hegrenade": "HE", "smokegrenade": "Smoke", "molotov": "Molotov/Incend."}
@@ -22,10 +22,11 @@ def coletar(caminho):
     p = DemoParser(caminho)
     mapa = p.parse_header()["map_name"]
     t0 = inicio_partida(p)
+    t_fim, _ = rendicao(p, t0)   # nada depois da rendição conta
     fe = p.parse_event("round_freeze_end")
     inicios = sorted(fe[fe["tick"] >= t0]["tick"].tolist())
     re_ = p.parse_event("round_end")
-    fins = sorted(re_[re_["tick"] >= t0]["tick"].tolist())
+    fins = sorted(re_[(re_["tick"] >= t0) & (re_["tick"] < t_fim)]["tick"].tolist())
     fins = fins[:len(inicios)]
     inicios = inicios[:len(fins)]
 
@@ -42,7 +43,7 @@ def coletar(caminho):
     lado_round = eu.groupby("round")["lado"].first().to_dict()
 
     mortes = p.parse_event("player_death", player=["X", "Y", "last_place_name", "team_num"])
-    mortes = mortes[mortes["tick"] >= inicios[0]].copy()
+    mortes = mortes[(mortes["tick"] >= inicios[0]) & (mortes["tick"] < t_fim)].copy()
     for c in ("attacker_steamid", "user_steamid"):
         mortes[c] = mortes[c].astype(str)
     mortes["round"], mortes["seg"] = zip(*[round_de(t, inicios) for t in mortes["tick"]])
@@ -67,7 +68,7 @@ def coletar(caminho):
             continue
         if not len(e) or "user_steamid" not in e:
             continue
-        e = e[(e["user_steamid"].astype(str) == MEU_ID) & (e["tick"] >= inicios[0])]
+        e = e[(e["user_steamid"].astype(str) == MEU_ID) & (e["tick"] >= inicios[0]) & (e["tick"] < t_fim)]
         for _, r in e.iterrows():
             rnd, seg = round_de(r["tick"], inicios)
             nades.append({"tipo": tipo, "x": r["x"], "y": r["y"], "tick": int(r["tick"]),

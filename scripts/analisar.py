@@ -48,11 +48,22 @@ def inicio_partida(p):
     return 0
 
 
+def rendicao(p, t0):
+    """(tick, lado vencedor) da rendição; (infinito, None) se a partida foi até o fim.
+    A rendição gera um round_end sem round jogado e mata todos os jogadores logo depois."""
+    re_ = p.parse_event("round_end")
+    re_ = re_[(re_["tick"] >= t0) & re_["reason"].isin(["ct_surrender", "t_surrender"])]
+    if not len(re_):
+        return math.inf, None
+    r = re_.sort_values("tick").iloc[0]
+    return int(r["tick"]), r["winner"]
+
+
 def rounds(p, t0):
     fe = p.parse_event("round_freeze_end")
     fe = fe[fe["tick"] >= t0].sort_values("tick")
     re_ = p.parse_event("round_end")
-    re_ = re_[re_["tick"] >= t0].sort_values("tick")
+    re_ = re_[(re_["tick"] >= t0) & (re_["tick"] < rendicao(p, t0)[0])].sort_values("tick")
     inicios = fe["tick"].tolist()
     return inicios, re_
 
@@ -71,16 +82,17 @@ def analisar(caminho):
     t0 = inicio_partida(p)
     inicios, fim = rounds(p, t0)
     n_rounds = len(fim)
+    t_fim, venceu_rendicao = rendicao(p, t0)   # nada depois da rendição conta
 
     mortes = p.parse_event("player_death", player=["last_place_name", "X", "Y", "Z", "team_num"],
                            other=["total_rounds_played"])
-    mortes = mortes[mortes["tick"] >= inicios[0]].copy()
+    mortes = mortes[(mortes["tick"] >= inicios[0]) & (mortes["tick"] < t_fim)].copy()
     for c in ["attacker_steamid", "user_steamid", "assister_steamid"]:
         mortes[c] = mortes[c].astype(str)
     mortes = mortes.sort_values("tick").reset_index(drop=True)
 
     hurt = p.parse_event("player_hurt", player=["team_num"])
-    hurt = hurt[hurt["tick"] >= inicios[0]].copy()
+    hurt = hurt[(hurt["tick"] >= inicios[0]) & (hurt["tick"] < t_fim)].copy()
     hurt["attacker_steamid"] = hurt["attacker_steamid"].astype(str)
     hurt["user_steamid"] = hurt["user_steamid"].astype(str)
 
@@ -220,7 +232,7 @@ def analisar(caminho):
 
     # ---------- Velocidade ao atirar (counter-strafe) ----------
     fire = p.parse_event("weapon_fire")
-    fire = fire[(fire["tick"] >= inicios[0]) & (fire["user_steamid"].astype(str) == MEU_ID)].copy()
+    fire = fire[(fire["tick"] >= inicios[0]) & (fire["tick"] < t_fim) & (fire["user_steamid"].astype(str) == MEU_ID)].copy()
     vf = velocidades(p, fire["tick"].tolist(), MEU_ID)
     fire["vel"] = [vf.get(int(t), np.nan) for t in fire["tick"]]
     fire["arma"] = fire["weapon"].str.replace("weapon_", "", regex=False)
@@ -240,7 +252,7 @@ def analisar(caminho):
 
     # ---------- Utilitária ----------
     blind = p.parse_event("player_blind")
-    blind = blind[(blind["tick"] >= inicios[0]) & (blind["attacker_steamid"].astype(str) == MEU_ID)].copy()
+    blind = blind[(blind["tick"] >= inicios[0]) & (blind["tick"] < t_fim) & (blind["attacker_steamid"].astype(str) == MEU_ID)].copy()
     blind["user_steamid"] = blind["user_steamid"].astype(str)
     blind["round"], _ = zip(*[round_de(t, inicios) for t in blind["tick"]]) if len(blind) else ([], [])
     def eh_inimigo(row):
@@ -262,13 +274,13 @@ def analisar(caminho):
     else:
         inim = alia = blind
     det = p.parse_event("flashbang_detonate")
-    n_flash = int((det["user_steamid"].astype(str) == MEU_ID).sum()) if len(det) else 0
+    n_flash = int(((det["user_steamid"].astype(str) == MEU_ID) & (det["tick"] < t_fim)).sum()) if len(det) else 0
     he_det = p.parse_event("hegrenade_detonate")
-    n_he = int((he_det["user_steamid"].astype(str) == MEU_ID).sum()) if len(he_det) else 0
+    n_he = int(((he_det["user_steamid"].astype(str) == MEU_ID) & (he_det["tick"] < t_fim)).sum()) if len(he_det) else 0
     smk = p.parse_event("smokegrenade_detonate")
-    n_smoke = int((smk["user_steamid"].astype(str) == MEU_ID).sum()) if len(smk) else 0
+    n_smoke = int(((smk["user_steamid"].astype(str) == MEU_ID) & (smk["tick"] < t_fim)).sum()) if len(smk) else 0
     mol = p.parse_event("inferno_startburn")
-    n_molly = int((mol["user_steamid"].astype(str) == MEU_ID).sum()) if len(mol) and "user_steamid" in mol else 0
+    n_molly = int(((mol["user_steamid"].astype(str) == MEU_ID) & (mol["tick"] < t_fim)).sum()) if len(mol) and "user_steamid" in mol else 0
 
     he_dano = meu_hurt[meu_hurt["weapon"] == "hegrenade"]
     he_inim = he_dano[he_dano["inimigo"] == True]["dmg_health"].sum()
@@ -295,11 +307,17 @@ def analisar(caminho):
         lado = meu_lado.get(i + 1)
         if lado and r.winner == lado:
             placar_meu += 1
+    placar_dele = n_rounds - placar_meu
+    if venceu_rendicao:   # a rendição vale um round no placar, mas não é um round jogado
+        if venceu_rendicao == meu_lado.get(n_rounds):
+            placar_meu += 1
+        else:
+            placar_dele += 1
 
     kills_por_arma = eu_mato["weapon"].value_counts().to_dict()
     return {
         "arquivo": os.path.basename(caminho), "mapa": h.get("map_name"),
-        "rounds": n_rounds, "placar": f"{placar_meu}:{n_rounds - placar_meu}",
+        "rounds": n_rounds, "placar": f"{placar_meu}:{placar_dele}",
         "kills": int(len(eu_mato)), "mortes": int(len(eu_morro)),
         "hs_kills_pct": round(float(eu_mato["headshot"].mean() * 100), 1) if len(eu_mato) else 0,
         "adr": round(adr, 1), "por_lado": adr_lado,
