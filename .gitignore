@@ -1,0 +1,19 @@
+# Lista de permissão: tudo fica fora do repositório, menos o que está liberado aqui.
+# Assim demos, relatórios, config.json e pastas de amigos nunca sobem por engano.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/requirements.txt
+!/config.exemplo.json
+!/analisar_novas.ps1
+!/configs/
+/configs/*
+!/configs/treino.cfg
+!/configs/padrao.cfg
+!/scripts/
+/scripts/*
+!/scripts/analisar.py
+!/scripts/listar_demos.py
+!/scripts/mapas.py
+!/scripts/resumo.py

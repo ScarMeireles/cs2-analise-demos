@@ -1,0 +1,14 @@
+{
+  "steamId": "76561190000000000",
+  "replays": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\replays",
+  "metas": {
+    "mortes_trocadas_pct": { "meta": 20 },
+    "mortes_isoladas_pct": { "meta": 45 },
+    "rajada_correndo_pct": { "meta": 10 },
+    "rifle_cabeca_pct": { "meta": 18 },
+    "dano_por_he": { "meta": 10 },
+    "aliados_cegos_por_flash": { "meta": 0.25 },
+    "mortes_com_granada_pct": { "meta": 25 },
+    "adr_lado_t": { "meta": 70 }
+  }
+}
